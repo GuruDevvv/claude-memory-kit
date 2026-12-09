@@ -202,6 +202,22 @@ python <agent folder>/scripts/memory_index.py <central>
 - in Codex, approve the hooks with `/hooks`;
 - at the end of the work, say "stop".
 
+## Antigravity with an existing Claude Code and Codex installation
+
+On a workstation that already runs Memory Kit in both agents, add a named hook
+to the user's `~/.gemini/config/hooks.json`. Merge it with any existing entries.
+Set both its `SessionStart` and `Stop` handlers to the command
+`node "<absolute path to the kit>/hooks/antigravity.cjs"`, with a timeout of 10 seconds.
+The [Antigravity hook reference](https://antigravity.google/docs/hooks/) shows the
+named-hook format. Start a new Antigravity session to load the configuration.
+
+The adapter reads the existing `~/.codex/memory-kit.json` and the closing
+instructions in the user's `~/.claude/CLAUDE.md`. It loads project context
+through the same startup code as the other agents, with automatic Git sync
+disabled. On an explicit closing message it checks the handoff, the shared
+journal and the next-session prompt, and asks the agent to finish once if needed.
+Antigravity uses its normal permissions for file writes and Git operations.
+
 ## Updating
 
 1. Update the kit folder: `git pull`.
