@@ -543,7 +543,15 @@ def check(args):
         for event, _, entry in wanted_hooks(tool, tool_dir):
             line(hook_key(entry["command"]).split(":")[0] in registered, "хук прописан: " + event)
         rules = os.path.join(tool_dir, spec["rules"])
-        line(os.path.exists(rules) and START in read(rules), "раздел правил в " + spec["rules"])
+        # Два законных способа: маркерный блок от установщика или файл, сгенерированный
+        # из RULES.md целиком. Второй режим появился с sync_rules.py.
+        rules_ok = os.path.exists(rules) and START in read(rules)
+        if not rules_ok and os.path.exists(rules):
+            canonical_rules = cfg.get("rules") or os.path.join(
+                os.path.expanduser("~"), ".agent-memory", "RULES.md")
+            if os.path.exists(canonical_rules):
+                rules_ok = read(rules).strip() == read(canonical_rules).strip()
+        line(rules_ok, "раздел правил в " + spec["rules"])
         if shutil.which("node"):
             r = subprocess.run(["node", os.path.join(tool_dir, "hooks", "session-start-context.js")],
                                cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
