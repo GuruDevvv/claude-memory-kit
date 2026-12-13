@@ -38,7 +38,7 @@ HOOK_FILES = ["kit.js", "config.js", "session-start-context.js", "session-summar
               "memory-index-hook.py", "memory-recall-hook.py"]
 SCRIPT_FILES = ["memory_index.py", "memory_search.py", "session_archive.py", "project_index.py", "kit_check.py",
                 "memory_report.py", "memory_upkeep.py", "arch_drift.py",
-                "find-zombies.ps1", "kitconfig.py"]
+                "find-zombies.ps1", "kitconfig.py", "sync_rules.py"]
 MEMORY_DIRS = ["feedback", "ref", "projects", "plans", "research", "reviews"]
 STAMP = time.strftime("%Y%m%d-%H%M%S")
 HOOKS_ALIVE = "memory-kit: хуки работают"      # та же строка — в hooks/kit.js
@@ -426,7 +426,10 @@ def install(args):
         for name in HOOK_FILES:
             doer.copy(os.path.join(KIT, "hooks", name), os.path.join(tool_dir, "hooks", name))
         for name in SCRIPT_FILES:
-            doer.copy(os.path.join(KIT, "scripts", name), os.path.join(tool_dir, "scripts", name))
+            src = os.path.join(KIT, "scripts", name)
+            if not os.path.exists(src):
+                src = os.path.join(KIT, name)      # sync_rules.py лежит в корне набора
+            doer.copy(src, os.path.join(tool_dir, "scripts", name))
         cfg = {"tool": tool, "root": root, "projects_dir": projects_dir, "central": central,
                "inject_index": True, "inject_project_index": spec["inject_project_index"],
                "sync_on_start": True, "journal_entries": 3,

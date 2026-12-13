@@ -7,8 +7,10 @@ const { execFileSync } = require('node:child_process');
 const claudeDir = path.join(os.homedir(), '.claude');
 const codexDir = path.join(os.homedir(), '.codex');
 const kit = require(path.join(__dirname, 'kit.js'));
+const configLib = require(path.join(__dirname, 'config.js'));
+// Общий конфиг важнее папки Codex: Antigravity — отдельный харнес, а не приложение к Codex.
 const configPath = process.argv[2] || process.env.MEMORY_KIT_ANTIGRAVITY_CONFIG ||
-  path.join(codexDir, 'memory-kit.json');
+  configLib.configPath(path.join(__dirname, '..')) || path.join(codexDir, 'memory-kit.json');
 const config = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
 
 function projectFor(cwd) {

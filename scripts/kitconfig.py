@@ -38,12 +38,30 @@ def config_path(base):
 
 
 def load(base, default=None):
-    path = config_path(base)
-    if not path:
+    paths = [path for path in candidates(base) if os.path.isfile(path)]
+    if not paths:
         return default
-    # utf-8-sig: Блокнот и PowerShell любят писать BOM, а json.load на нём падает.
-    with open(path, encoding="utf-8-sig") as fh:
-        return json.load(fh)
+    merged = None
+    for path in paths:
+        # utf-8-sig: Блокнот и PowerShell любят писать BOM, а json.load на нём падает.
+        with open(path, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+        # Общий конфиг — база, настройки агента ложатся поверх: у Claude и Codex
+        # разные лимиты и режимы подачи памяти, терять их нельзя.
+        merged = data if merged is None else _merge(merged, data)
+    return merged
+
+
+def _merge(base, over):
+    if isinstance(base, dict) and isinstance(over, dict):
+        out = dict(base)
+        for key, value in over.items():
+            if isinstance(base.get(key), dict) and isinstance(value, dict):
+                out[key] = _merge(base[key], value)
+            else:
+                out[key] = value
+        return out
+    return over
 
 
 def load_or_none(base):

@@ -29,7 +29,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-BASE = os.path.dirname(os.path.abspath(__file__))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+BASE = os.path.dirname(_HERE) if os.path.basename(_HERE) == "scripts" else _HERE
 sys.path.insert(0, os.path.join(BASE, "scripts"))
 import kitconfig  # noqa: E402
 
@@ -217,22 +218,37 @@ def project_pairs(cfg):
     if not root or not os.path.isdir(expand(root)):
         return []
     root = Path(expand(root))
+    containers = set(cfg.get("containers") or ["_lab", "_other", "_archive"])
     out = []
-    for current, dirs, files in os.walk(root, followlinks=False):
+    def scan_error(error):
+        raise error  # сбой обхода не должен выглядеть как «всё чисто»
+
+    for current, dirs, files in os.walk(root, onerror=scan_error, followlinks=False):
         names = {name.casefold(): name for name in files}
         current_path = Path(current)
-        container = current_path == root or current_path.name in {"_lab", "_other"}
+        container = current_path == root or current_path.name in containers
         if not container and ("claude.md" in names or "agents.md" in names
                               or ".git" in dirs or ".git" in names):
             dirs[:] = []
         dirs[:] = sorted(d for d in dirs if d.casefold() not in SKIP_DIRS
-                         and not (current_path / d).is_symlink())
+                         and not (current_path / d).is_symlink()
+                         and not os.path.isjunction(current_path / d))
         if "claude.md" in names or "agents.md" in names:
             src = current_path / names.get("claude.md", "CLAUDE.md")
             dst = current_path / names.get("agents.md", "AGENTS.md")
             if src.is_symlink() or dst.is_symlink():
-                continue
-            out.append((src, dst))
+                raise ValueError("Instruction symlink: %s" % current)
+            # CLAUDE.md = "@AGENTS.md" — это обёртка, а не правила: источником должен быть AGENTS.md,
+            # иначе настоящие правила затрёт строкой импорта (проверка перенесена из sync_agents.py).
+            if not src.exists() or src.read_text(encoding="utf-8-sig").strip() == "@AGENTS.md":
+                if not dst.is_file():
+                    raise FileNotFoundError(dst)
+                out.append((dst, src))
+            else:
+                if any(line.strip() in ("@AGENTS.md", "@./AGENTS.md")
+                       for line in src.read_text(encoding="utf-8-sig").splitlines()):
+                    raise ValueError("Mixed AGENTS import requires manual merge: %s" % src)
+                out.append((src, dst))
     return out
 
 
@@ -241,7 +257,8 @@ def sync_projects(cfg, check, dry):
     for src, dst in project_pairs(cfg):
         try:
             want = src.read_bytes()
-        except OSError:
+        except OSError as exc:
+            print("sync_rules: проектные правила не прочитаны: %s (%s)" % (src, type(exc).__name__))
             continue
         try:
             have = dst.read_bytes()
@@ -272,11 +289,21 @@ def main(argv):
         return 2
 
     drift = 0
+    limit = codex_max_bytes(cfg)
+    plan = {}
     for name in harnesses(cfg):
         if only and name != only:
             continue
+        plan[name] = render(cfg, name, text)
+
+    # Лимит проверяется до записи: иначе останутся новые правила при ошибке и несинхронизированные навыки.
+    if "codex" in plan and len(plan["codex"]) > limit:
+        print("sync_rules: AGENTS.md Codex %d байт > лимита %d — подними project_doc_max_bytes"
+              % (len(plan["codex"]), limit))
+        return 3
+
+    for name, want in plan.items():
         dst = target_path(cfg, name)
-        want = render(cfg, name, text)
         try:
             have = Path(dst).read_bytes()
         except OSError:
@@ -288,18 +315,12 @@ def main(argv):
         if not check and not dry:
             replace_with_backup(dst, want, have)
 
-    limit = codex_max_bytes(cfg)
-    try:
-        size = Path(target_path(cfg, "codex")).stat().st_size
-        if size > limit:
-            print("sync_rules: AGENTS.md Codex %d байт > лимита %d — подними project_doc_max_bytes"
-                  % (size, limit))
-            return 3
-    except OSError:
+    if only:
+        # --only ограничивает всю работу: навыки и проектные пары не трогаем.
         pass
-
-    drift += skill_sync(cfg, check, dry)
-    drift += sync_projects(cfg, check, dry)
+    else:
+        drift += skill_sync(cfg, check, dry)
+        drift += sync_projects(cfg, check, dry)
 
     if drift and check:
         print("sync_rules: расхождений %d" % drift)

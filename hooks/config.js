@@ -33,14 +33,40 @@ function configPath(base) {
 }
 
 function load(base) {
-  const found = configPath(base);
-  if (!found) return null;
-  try {
-    // PowerShell и Блокнот на Windows пишут BOM; JSON.parse на нём падает, хуки молча глохнут.
-    return JSON.parse(fs.readFileSync(found, 'utf8').replace(/^\uFEFF/, ''));
-  } catch {
-    return null;
+  const paths = candidates(base).filter(candidate => {
+    try {
+      return fs.statSync(candidate).isFile();
+    } catch {
+      return false;
+    }
+  });
+  if (!paths.length) return null;
+  let merged = null;
+  for (const found of paths) {
+    let data;
+    try {
+      // PowerShell и Блокнот на Windows пишут BOM; JSON.parse на нём падает, хуки молча глохнут.
+      data = JSON.parse(fs.readFileSync(found, 'utf8').replace(/^\uFEFF/, ''));
+    } catch {
+      continue;
+    }
+    // Общий конфиг — база, настройки агента ложатся поверх (у Codex свой лимит старта).
+    merged = merged ? merge(merged, data) : data;
   }
+  return merged;
+}
+
+function merge(base, over) {
+  if (base && over && typeof base === 'object' && typeof over === 'object'
+      && !Array.isArray(base) && !Array.isArray(over)) {
+    const out = { ...base };
+    for (const [key, value] of Object.entries(over)) {
+      out[key] = base[key] && value && typeof base[key] === 'object' && typeof value === 'object'
+        && !Array.isArray(base[key]) && !Array.isArray(value) ? merge(base[key], value) : value;
+    }
+    return out;
+  }
+  return over;
 }
 
 module.exports = { candidates, configPath, load };

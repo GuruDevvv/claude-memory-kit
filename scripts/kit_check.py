@@ -18,13 +18,15 @@ import re
 import shutil
 import subprocess
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kitconfig  # noqa: E402
 
 # Те же списки, что в install.py; совпадение сторожит tests/test_hooks.py
 HOOK_FILES = ["kit.js", "config.js", "session-start-context.js", "session-summary-check.js",
               "memory-index-hook.py", "memory-recall-hook.py"]
 SCRIPT_FILES = ["memory_index.py", "memory_search.py", "session_archive.py", "project_index.py", "kit_check.py",
                 "memory_report.py", "memory_upkeep.py", "arch_drift.py",
-                "find-zombies.ps1", "kitconfig.py"]
+                "find-zombies.ps1", "kitconfig.py", "sync_rules.py"]
 HOOKS_ALIVE = "memory-kit: хуки работают"
 CODEX_RULES_MAX = 32 * 1024
 HANDOFF_MAX_CHARS = 5000                       # те же бюджеты, что в hooks/session-start-context.js
@@ -108,11 +110,15 @@ def main():
         say("  [%s] %s" % ("ок" if ok else "!!", text))
 
     say("memory-kit: проверка %s" % agent_dir.replace("\\", "/"))
-    cfg_path = os.path.join(agent_dir, "memory-kit.json")
     try:
-        cfg = json.loads(read(cfg_path))
+        cfg = kitconfig.load(agent_dir)
     except (OSError, ValueError) as e:
         line(False, "настройки memory-kit.json читаются (%s)" % type(e).__name__)
+        say()
+        say("Без настроек хуки молча ничего не делают. Дальше проверять нечего.")
+        return 1
+    if not cfg:
+        line(False, "настройки memory-kit.json читаются")
         say()
         say("Без настроек хуки молча ничего не делают. Дальше проверять нечего.")
         return 1
