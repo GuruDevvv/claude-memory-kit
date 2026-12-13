@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 
 const claudeDir = path.join(os.homedir(), '.claude');
 const codexDir = path.join(os.homedir(), '.codex');
@@ -12,6 +12,22 @@ const configLib = require(path.join(__dirname, 'config.js'));
 const configPath = process.argv[2] || process.env.MEMORY_KIT_ANTIGRAVITY_CONFIG ||
   configLib.configPath(path.join(__dirname, '..')) || path.join(codexDir, 'memory-kit.json');
 const config = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
+
+/** Уход за памятью: у Antigravity событие Stop, хук конца хода сам ничего не пересобирает. */
+function spawnUpkeep() {
+  try {
+    const kit = config.kit_dir || path.join(os.homedir(), '.claude');
+    const script = path.join(String(kit), 'scripts', 'upkeep.py');
+    if (!fs.existsSync(script)) return;
+    const child = spawn(process.env.DSH_PYTHON || 'python', [script], {
+      detached: true, stdio: 'ignore', windowsHide: true,
+      env: { ...process.env, MEMORY_KIT_CONFIG: configPath },
+    });
+    child.unref();
+  } catch {
+    // уход не должен мешать концу хода
+  }
+}
 
 function projectFor(cwd) {
   const project = kit.projectDir(config, cwd);
@@ -145,6 +161,7 @@ if (process.argv[3] === '--context') {
       const systemMessage = sessionRules(project) + '\n\n' + additionalContext;
       console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage } }] }));
     } else if (event.hookEventName === 'Stop') {
+      spawnUpkeep();
       console.log(JSON.stringify(checkStop(event, project)));
     }
   }

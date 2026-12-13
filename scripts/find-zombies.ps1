@@ -43,7 +43,15 @@ param(
     [switch]$Kill,
     [switch]$KillCodexCopies,
     [double]$MinAgeHours = 0,
-    [string[]]$AgentNames = @('claude.exe', 'codex.exe'),
+    # DSH и Antigravity — такие же агенты: их фоновые серверы не сироты.
+    [string[]]$AgentNames = @('claude.exe', 'codex.exe', 'DeepSeek Harness.exe', 'Antigravity.exe'),
+    # Агент на node.exe распознаётся не по имени, а по папке установки.
+    [string[]]$AgentPaths = @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\antigravity'),
+        (Join-Path $env:LOCALAPPDATA 'agy'),
+        (Join-Path $env:USERPROFILE '.dsh\dsh-runtimes')
+    ),
     # как узнать демон Codex по командной строке
     [string]$DaemonPattern = 'app-server\b.*--managed-daemon',
     # какие дети демона считаются MCP-серверами
@@ -54,7 +62,7 @@ $ErrorActionPreference = 'Stop'
 
 # --- 1. Снимок всех процессов -------------------------------------------------
 $all = Get-CimInstance Win32_Process |
-    Select-Object ProcessId, ParentProcessId, Name, CommandLine, CreationDate, PrivatePageCount
+    Select-Object ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine, CreationDate, PrivatePageCount
 $byPid = @{}
 foreach ($p in $all) { $byPid[[int]$p.ProcessId] = $p }
 
@@ -87,12 +95,22 @@ function Test-HasLiveAgentAncestor {
         $ppid = [int]$cur.ParentProcessId
         if ($ppid -le 4) { return $false }
         $parent = $byPid[$ppid]
-        if (-not $parent) { return $false }                       # родитель мёртв -> сирота
+        # Цепочка оборвана: родитель уже завершился. Это не доказательство сиротства,
+        # поэтому не закрываем автоматически (решение по ревью 13.12).
+        if (-not $parent) { return $true }
         if ($parent.CreationDate -gt $cur.CreationDate) { return $false }  # PID переиспользован
         if ($AgentNames -contains $parent.Name) { return $true }
+        if ($parent.ExecutablePath) {
+            foreach ($prefix in $AgentPaths) {
+                if ($prefix -and $parent.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    return $true
+                }
+            }
+        }
         $cur = $parent
     }
-    return $false
+    # Предел переходов: не удалось определить — не сирота.
+    return $true
 }
 
 # --- 3. Сигнатуры того, что вообще может быть мусором -------------------------

@@ -109,7 +109,7 @@ const KIT_FILES = {
     'memory-index-hook.py', 'memory-recall-hook.py'],
   scripts: ['memory_index.py', 'memory_search.py', 'session_archive.py', 'project_index.py', 'kit_check.py',
     'memory_report.py', 'memory_upkeep.py', 'arch_drift.py',
-    'find-zombies.ps1', 'kitconfig.py'],
+    'find-zombies.ps1', 'kitconfig.py', 'upkeep.py'],
 };
 
 /**

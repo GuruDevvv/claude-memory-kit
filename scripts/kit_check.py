@@ -26,7 +26,7 @@ HOOK_FILES = ["kit.js", "config.js", "session-start-context.js", "session-summar
               "memory-index-hook.py", "memory-recall-hook.py"]
 SCRIPT_FILES = ["memory_index.py", "memory_search.py", "session_archive.py", "project_index.py", "kit_check.py",
                 "memory_report.py", "memory_upkeep.py", "arch_drift.py",
-                "find-zombies.ps1", "kitconfig.py", "sync_rules.py"]
+                "find-zombies.ps1", "kitconfig.py", "sync_rules.py", "upkeep.py"]
 HOOKS_ALIVE = "memory-kit: хуки работают"
 CODEX_RULES_MAX = 32 * 1024
 HANDOFF_MAX_CHARS = 5000                       # те же бюджеты, что в hooks/session-start-context.js
@@ -123,6 +123,10 @@ def main():
         say("Без настроек хуки молча ничего не делают. Дальше проверять нечего.")
         return 1
     line(True, "настройки memory-kit.json читаются")
+    # Второй глобальный файл DSH: непустой удвоит правила в контексте.
+    stray = os.path.join(os.path.expanduser("~"), ".agents", "AGENTS.md")
+    stray_size = os.path.getsize(stray) if os.path.exists(stray) else 0
+    line(stray_size == 0, "второй глобальный файл DSH пуст или отсутствует: %s" % stray)
 
     tool = cfg.get("tool")
     line(tool in TOOLS, "в настройках назван агент: %s" % tool)

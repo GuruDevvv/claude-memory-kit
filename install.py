@@ -38,7 +38,7 @@ HOOK_FILES = ["kit.js", "config.js", "session-start-context.js", "session-summar
               "memory-index-hook.py", "memory-recall-hook.py"]
 SCRIPT_FILES = ["memory_index.py", "memory_search.py", "session_archive.py", "project_index.py", "kit_check.py",
                 "memory_report.py", "memory_upkeep.py", "arch_drift.py",
-                "find-zombies.ps1", "kitconfig.py", "sync_rules.py"]
+                "find-zombies.ps1", "kitconfig.py", "sync_rules.py", "upkeep.py"]
 MEMORY_DIRS = ["feedback", "ref", "projects", "plans", "research", "reviews"]
 STAMP = time.strftime("%Y%m%d-%H%M%S")
 HOOKS_ALIVE = "memory-kit: хуки работают"      # та же строка — в hooks/kit.js

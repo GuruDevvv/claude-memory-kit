@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -95,6 +95,34 @@ function messageText(message) {
   }
 }
 
+/** Журнал проекта: свой адрес из journal_path (строка или словарь), иначе central/projects. */
+function journalPath(cfg, project) {
+  const name = path.basename(project);
+  let custom = cfg.journal_path;
+  if (custom && typeof custom === 'object' && !Array.isArray(custom)) custom = custom[name];
+  if (!custom) return path.join(String(cfg.central), 'projects', name + '.md');
+  const resolved = String(custom).split('{project}').join(name)
+    .replace(/^~(?=[\\/]|$)/, os.homedir());
+  return path.resolve(project, resolved);
+}
+
+/** Уход за памятью: у DSH нет хука конца хода, оглавление пересобирает отдельный процесс. */
+function spawnUpkeep(cfg, configFile) {
+  try {
+    const kit = cfg.kit_dir || path.join(os.homedir(), '.claude');
+    const script = path.join(String(kit), 'scripts', 'upkeep.py');
+    if (!fs.existsSync(script)) return;
+    const env = { ...process.env };
+    if (configFile) env.MEMORY_KIT_CONFIG = configFile;
+    const child = spawn(process.env.DSH_PYTHON || 'python', [script], {
+      detached: true, stdio: 'ignore', windowsHide: true, env,
+    });
+    child.unref();
+  } catch {
+    // уход не должен мешать сессии
+  }
+}
+
 /** «стоп», «СТОП!», «стоп, завершаем», «всё…» — но не «покажи» и не «все элементы». */
 function isStopCommand(text) {
   const clean = String(text || '').toLowerCase().replace(/ё/g, 'е').trim();
@@ -169,12 +197,11 @@ function recordPrompt(agent, text, ctx, config) {
     const found = findConfig(config.config);
     const cwd = found ? ctx.workingDirectory.get(agent.session) : null;
     const project = found && cwd ? findProject(cwd, found.data.root, found.data.containers) : null;
-    if (project && found.data.central) {
-      entry.before = {
-        note: hashOf(path.join(project, 'HANDOFF.md')),
-        journal: hashOf(path.join(String(found.data.central), 'projects',
-          path.basename(project) + '.md')),
-      };
+        if (project && found.data.central) {
+          entry.before = {
+            note: hashOf(path.join(project, 'HANDOFF.md')),
+            journal: hashOf(journalPath(found.data, project)),
+          };
     }
   } catch {
     entry.before = null;
@@ -249,6 +276,9 @@ export function apply(ctx, config = {}) {
       const last = lastPrompt.get(agent);
       log('stopping', 'state=' + Boolean(last), 'before=' + Boolean(last && last.before),
         'stop=' + Boolean(last && isStopCommand(last.text)));
+      // Уход за памятью запускаем в любом ходу: правки могли быть и без «стопа».
+      const upkeepCfg = findConfig(config.config);
+      if (upkeepCfg) spawnUpkeep(upkeepCfg.data, upkeepCfg.file);
       if (!last || !last.before || !isStopCommand(last.text)) return;
       const found = findConfig(config.config);
       if (!found) return;
@@ -261,8 +291,7 @@ export function apply(ctx, config = {}) {
       const project = cwd ? findProject(cwd, found.data.root, found.data.containers) : null;
       if (!project || !found.data.central) return;
       const note = path.join(project, 'HANDOFF.md');
-      const journal = path.join(String(found.data.central), 'projects',
-        path.basename(project) + '.md');
+      const journal = journalPath(found.data, project);
       const noteChanged = hashOf(note) !== last.before.note;
       const journalChanged = hashOf(journal) !== last.before.journal;
       log('compare', 'note=' + noteChanged, 'journal=' + journalChanged);

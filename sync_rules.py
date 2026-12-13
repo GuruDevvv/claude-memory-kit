@@ -294,6 +294,17 @@ def main(argv):
         # Без настроек пути к памяти неизвестны: тихо разложить «правила без оглавления» нельзя.
         print("sync_rules: не найдены настройки memory-kit.json (канон или папка агента)")
         return 2
+    # DSH читает и ~/.dsh/AGENTS.md, и ~/.agents/AGENTS.md. Второй не создаём сами,
+    # но если он появился и непуст — контекст удвоится. Переименовывать чужие правила
+    # без спроса нельзя, поэтому останавливаемся и говорим прямо.
+    stray = os.path.join(os.path.expanduser("~"), ".agents", "AGENTS.md")
+    try:
+        if os.path.getsize(stray) > 0:
+            print("sync_rules: найден непустой %s — DSH читает его вместе с ~/.dsh/AGENTS.md." % stray)
+            print("Убери или очисти этот файл: правила продублируются. Автоматически не трогаю.")
+            return 4
+    except OSError:
+        pass
     source = rules_source(cfg)
     try:
         text = Path(source).read_text(encoding="utf-8")
@@ -314,6 +325,15 @@ def main(argv):
         print("sync_rules: AGENTS.md Codex %d байт > лимита %d — подними project_doc_max_bytes"
               % (len(plan["codex"]), limit))
         return 3
+    if "codex" in plan:
+        # Codex складывает глобальный файл с корневым AGENTS.md. Превышение суммы
+        # не доказано как обрезка (замер 13.12: 140 КБ загрузились целиком), но
+        # предупредить дешевле, чем ловить пропавший хвост правил.
+        root_rules = os.path.join(expand(cfg.get("root") or ""), "AGENTS.md") if cfg.get("root") else ""
+        total = len(plan["codex"]) + (os.path.getsize(root_rules) if root_rules and os.path.exists(root_rules) else 0)
+        if total > limit:
+            print("sync_rules: предупреждение — цепочка Codex %d байт > %d (глобальный + корневой). "
+                  "Обрезка не подтверждена, но проверь хвост правил." % (total, limit))
 
     for name, want in plan.items():
         dst = target_path(cfg, name)
