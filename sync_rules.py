@@ -352,10 +352,9 @@ def main(argv):
         pass
     else:
         drift += sync_projects(cfg, check, dry)
-    if only or no_skills:
-        # --only ограничивает всю работу: навыки и проектные пары не трогаем.
-        pass
-    else:
+    # Навыки — не область Memory Kit (ревью 13.12): их раскладка осталась за старым
+    # sync_agents.py, пока он не снят. Включается явным флагом --skills.
+    if "--skills" in argv and not only:
         drift += skill_sync(cfg, check, dry)
 
     if drift and check:

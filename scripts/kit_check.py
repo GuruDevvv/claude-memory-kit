@@ -144,8 +144,10 @@ def main():
         other_cfg = os.path.join(os.path.dirname(agent_dir), "." + other, "memory-kit.json")
         if other != tool and os.path.exists(other_cfg):
             try:
-                theirs = json.loads(read(other_cfg)).get("central") or ""
-            except ValueError:
+                # Читаем тем же загрузчиком: канон перекрывает настройки агента,
+                # иначе сравнение идёт строки из разных источников.
+                theirs = (kitconfig.load(os.path.dirname(other_cfg)) or {}).get("central") or ""
+            except Exception:
                 theirs = ""
             if theirs:
                 line(norm(os.path.expanduser(theirs)) == norm(central),

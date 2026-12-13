@@ -111,6 +111,12 @@ def main():
                               "и закончи ход. Повторно об этих же ссылках не скажу."}, ensure_ascii=True))
         elif code not in (0, 1) and out:
             problems.append(out)
+        # Оглавление поменялось — обновляем копии правил у всех харнесов.
+        # Заменяет старый sync_agents.py (снят на этапе C).
+        sync = os.path.join(SCRIPTS, "sync_rules.py")
+        if os.path.exists(sync):
+            subprocess.run([sys.executable, sync, "--no-skills"], capture_output=True,
+                           timeout=60, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     else:
         d = memory_dir((data.get("tool_input") or {}).get("file_path") or "", cfg["projects_dir"], cfg.get("central"))
         if not d:
