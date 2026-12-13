@@ -237,7 +237,16 @@ def memory_dirs(cwd, everything, extra):
                 if os.path.basename(os.path.dirname(d)).lower() == want]
     if CENTRAL and os.path.isdir(CENTRAL) and not any(kitconfig.norm(d) == kitconfig.norm(CENTRAL) for d in dirs):
         dirs.insert(0, CENTRAL)
-    return dirs
+    # Junction/симлинк на память проекта даёт второй путь к тем же файлам: сравниваем
+    # физические адреса, иначе выдача задваивается.
+    unique, seen = [], set()
+    for directory in dirs:
+        key = kitconfig.norm(directory)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(directory)
+    return unique
 
 
 def groups_of(terms):

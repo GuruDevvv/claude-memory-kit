@@ -27,6 +27,7 @@ import re
 import shutil
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -161,9 +162,11 @@ def replace_with_backup(dst, want, have):
         if not backup.exists():
             backup.write_bytes(have)
         (folder / "source.txt").write_text(str(dst), encoding="utf-8")
-    fd, tmp = tempfile.mkstemp(prefix=".rules-sync-", dir=str(dst.parent))
+    # Одна попытка с уникальным именем. tempfile.mkstemp на папке без прав делает
+    # до 10 000 повторов и висит минутами — проверено на запрете записи.
+    tmp = os.path.join(str(dst.parent), ".rules-sync-%s.tmp" % uuid.uuid4().hex)
     try:
-        with os.fdopen(fd, "wb") as fh:
+        with open(tmp, "xb") as fh:
             fh.write(want)
         os.replace(tmp, dst)
     finally:
