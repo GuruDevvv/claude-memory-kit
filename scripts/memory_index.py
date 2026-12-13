@@ -41,6 +41,8 @@ import os
 import re
 import sys
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kitconfig  # noqa: E402
 
 BUDGET_CHARS = 23500        # запас под лимит 25 тыс. ЗНАКОВ (замер 26.09: обрезка шла по знакам, не по байтам)
 BUDGET_LINES = 180          # запас под лимит 200 строк
@@ -53,11 +55,9 @@ SKIP_FILES = {"MEMORY.md", "MEMORY.head.md", "INDEX.md", "PROJECT_INDEX.md"}
 
 
 def _places():
-    """Где лежит память: из настроек memory-kit.json рядом с папкой scripts, иначе место Claude Code."""
-    cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memory-kit.json")
+    """Где лежит память: из общего загрузчика настроек, иначе место Claude Code."""
     try:
-        with open(cfg, encoding="utf-8") as fh:
-            data = json.load(fh)
+        data = kitconfig.load(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         return data["projects_dir"], data.get("central")
     except Exception:
         return os.path.join(os.path.expanduser("~"), ".claude", "projects"), None
@@ -68,10 +68,9 @@ PROJECTS_ROOT, CENTRAL = _places()
 
 def _index_budgets():
     """Свои потолки оглавления: ключ index_budget в memory-kit.json — {имя папки проекта: знаков}."""
-    cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memory-kit.json")
     try:
-        with open(cfg, encoding="utf-8") as fh:
-            return {str(k): int(v) for k, v in (json.load(fh).get("index_budget") or {}).items()}
+        data = kitconfig.load(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), {})
+        return {str(k): int(v) for k, v in (data.get("index_budget") or {}).items()}
     except Exception:
         return {}
 
@@ -579,7 +578,7 @@ def main(argv):
     dirs = args
     if "--all" in argv:
         dirs = sorted(glob.glob(os.path.join(PROJECTS_ROOT, "*", "memory")))
-        if CENTRAL and CENTRAL not in dirs:
+        if CENTRAL and not any(kitconfig.norm(d) == kitconfig.norm(CENTRAL) for d in dirs):
             dirs.insert(0, CENTRAL)
     worst = 0
     for d in dirs:

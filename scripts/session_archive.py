@@ -28,6 +28,8 @@ import os
 import re
 import sys
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kitconfig  # noqa: E402
 
 IDLE_SECONDS = 30 * 60
 MAX_MESSAGE_CHARS = 6000
@@ -55,10 +57,8 @@ def _places():
     """(папка записей Claude Code, папка архива). Архив — рядом с общей памятью, если не задано иное."""
     home = os.path.expanduser("~")
     source = os.path.join(home, ".claude", "projects")
-    cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memory-kit.json")
     try:
-        with open(cfg, encoding="utf-8") as fh:
-            data = json.load(fh)
+        data = kitconfig.load(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), {})
         archive = data.get("sessions_dir") or os.path.join(os.path.dirname(data["central"]), "sessions")
     except Exception:
         archive = os.path.join(home, ".agent-memory", "sessions")

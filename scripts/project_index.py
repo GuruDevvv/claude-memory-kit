@@ -13,6 +13,8 @@ import json
 import os
 import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kitconfig  # noqa: E402
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP = {".git", "node_modules", "__pycache__", ".venv", "venv", ".idea", ".vscode"}
@@ -62,10 +64,12 @@ def main(argv):
             pass
     quiet = "--quiet" in argv
     try:
-        with open(os.path.join(BASE, "memory-kit.json"), encoding="utf-8") as fh:
-            cfg = json.load(fh)
+        cfg = kitconfig.load(BASE)
     except Exception as e:
         print("project_index: нет настроек memory-kit.json (%s)" % type(e).__name__)
+        return 1
+    if not cfg:
+        print("project_index: нет настроек memory-kit.json")
         return 1
     root, central = cfg["root"], cfg["central"]
     if not os.path.isdir(root):

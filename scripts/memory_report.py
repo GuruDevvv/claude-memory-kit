@@ -32,6 +32,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kitconfig  # noqa: E402
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIN_REPLICAS = 30
@@ -52,11 +54,7 @@ MARKER_RE = re.compile("|".join(MARKERS), re.I)
 
 
 def config():
-    try:
-        with open(os.path.join(BASE, "memory-kit.json"), encoding="utf-8") as fh:
-            return json.load(fh)
-    except Exception:
-        return {}
+    return kitconfig.load(BASE, {})
 
 
 def week_of(day):

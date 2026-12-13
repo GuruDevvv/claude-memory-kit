@@ -24,6 +24,8 @@ import os
 import re
 import sys
 import tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kitconfig  # noqa: E402
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = re.compile(r"(?m)^(?=## \[)")
@@ -33,11 +35,7 @@ ARCHIVE_HEAD = "# Архив журнала {name}\n\nСтарые записи,
 
 
 def config():
-    try:
-        with open(os.path.join(BASE, "memory-kit.json"), encoding="utf-8") as fh:
-            return json.load(fh)
-    except Exception:
-        return {}
+    return kitconfig.load(BASE, {})
 
 
 def read(path):
@@ -129,7 +127,7 @@ def memory_dirs(cfg):
     if root and os.path.isdir(root):
         for name in sorted(os.listdir(root)):
             d = os.path.join(root, name, "memory")
-            if os.path.isdir(d) and not any(os.path.normcase(os.path.abspath(d)) == os.path.normcase(os.path.abspath(x))
+            if os.path.isdir(d) and not any(kitconfig.norm(d) == kitconfig.norm(x)
                                             for x in dirs):
                 dirs.append(d)
     return dirs

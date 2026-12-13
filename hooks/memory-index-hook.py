@@ -20,21 +20,19 @@ import sys
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(BASE, "scripts")
+sys.path.insert(0, SCRIPTS)
+import kitconfig  # noqa: E402  — путь к scripts добавляется выше
 
 
 def config():
-    try:
-        with open(os.path.join(BASE, "memory-kit.json"), encoding="utf-8") as fh:
-            return json.load(fh)
-    except Exception:
-        return None
+    return kitconfig.load_or_none(BASE)
 
 
 def memory_dir(path, projects, central):
     """Папка памяти (общая или проекта), если путь внутри неё и она переведена на сборку, иначе None."""
-    projects = os.path.normcase(os.path.abspath(projects))
-    p = os.path.normcase(os.path.abspath(path))
-    if central and p.startswith(os.path.normcase(os.path.abspath(central)) + os.sep):
+    projects = kitconfig.norm(projects)
+    p = kitconfig.norm(path)
+    if central and p.startswith( kitconfig.norm(central) + os.sep):
         return central if os.path.exists(os.path.join(central, "MEMORY.head.md")) else None
     if not p.startswith(projects + os.sep):
         return None

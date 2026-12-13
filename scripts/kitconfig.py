@@ -1,0 +1,65 @@
+# -*- coding: utf-8 -*-
+"""Один загрузчик настроек memory-kit для скриптов и хуков.
+
+Порядок поиска:
+  1. путь из переменной MEMORY_KIT_CONFIG;
+  2. канонический ~/.agent-memory/memory-kit.json;
+  3. <папка агента>/memory-kit.json (старая раскладка).
+
+Папка агента — родитель папки scripts или hooks, откуда запущен файл.
+Нет файла — load() возвращает default, а load_or_none() возвращает None:
+вызывающий решает, молчать или сказать.
+"""
+import json
+import os
+
+
+def base_dir(file_path):
+    """Папка агента (или корень набора) для файла внутри scripts/ или hooks/."""
+    return os.path.dirname(os.path.dirname(os.path.abspath(file_path)))
+
+
+def candidates(base):
+    out = []
+    env = os.environ.get("MEMORY_KIT_CONFIG")
+    if env:
+        out.append(os.path.expanduser(env))
+    out.append(os.path.join(os.path.expanduser("~"), ".agent-memory", "memory-kit.json"))
+    if base:
+        out.append(os.path.join(base, "memory-kit.json"))
+    return out
+
+
+def config_path(base):
+    for path in candidates(base):
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def load(base, default=None):
+    path = config_path(base)
+    if not path:
+        return default
+    # utf-8-sig: Блокнот и PowerShell любят писать BOM, а json.load на нём падает.
+    with open(path, encoding="utf-8-sig") as fh:
+        return json.load(fh)
+
+
+def load_or_none(base):
+    try:
+        return load(base)
+    except Exception:
+        return None
+
+
+def norm(path):
+    """Ключ сравнения путей: физический адрес и нижний регистр.
+
+    Junction (NTFS) и симлинк на Windows не меняют строку пути, поэтому простое
+    сравнение abspath даёт дубли: память находится и по старому, и по новому адресу.
+    """
+    try:
+        return os.path.normcase(os.path.realpath(path))
+    except Exception:
+        return os.path.normcase(os.path.abspath(path))

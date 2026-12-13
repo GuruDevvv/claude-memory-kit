@@ -27,6 +27,8 @@ import tempfile
 import time
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(BASE, "scripts"))
+import kitconfig  # noqa: E402  — путь к scripts добавляется выше
 ROOT_FALLBACK = None            # корень проектов, если настроек memory-kit.json нет
 MAX_LINES = 5
 MAX_LINE_CHARS = 260
@@ -97,11 +99,7 @@ def load(name):
 
 
 def config():
-    try:
-        with open(os.path.join(BASE, "memory-kit.json"), encoding="utf-8") as fh:
-            return json.load(fh)
-    except Exception:
-        return {}
+    return kitconfig.load_or_none(BASE) or {}
 
 
 def seen_before(session, key, mark=True):

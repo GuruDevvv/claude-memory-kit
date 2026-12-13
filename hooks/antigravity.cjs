@@ -9,7 +9,7 @@ const codexDir = path.join(os.homedir(), '.codex');
 const kit = require(path.join(__dirname, 'kit.js'));
 const configPath = process.argv[2] || process.env.MEMORY_KIT_ANTIGRAVITY_CONFIG ||
   path.join(codexDir, 'memory-kit.json');
-const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+const config = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
 
 function projectFor(cwd) {
   const project = kit.projectDir(config, cwd);
@@ -26,7 +26,21 @@ function projectFor(cwd) {
 }
 
 function sessionRules(project) {
-  const rules = fs.readFileSync(config.agent_rules || path.join(claudeDir, 'CLAUDE.md'), 'utf8');
+  const sources = [
+    config.agent_rules,
+    config.rules,
+    path.join(os.homedir(), '.agent-memory', 'RULES.md'),
+    path.join(claudeDir, 'CLAUDE.md'),
+  ].filter(Boolean);
+  const found = sources.find(candidate => {
+    try {
+      return fs.statSync(candidate).isFile();
+    } catch {
+      return false;
+    }
+  });
+  if (!found) throw new Error('Memory Kit: ни RULES.md, ни CLAUDE.md не найдены');
+  const rules = fs.readFileSync(found, 'utf8');
   const stop = /^## Завершение сессии[^\r\n]*[\r\n]+([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(rules);
   if (!stop) throw new Error('Memory Kit closing instructions are missing from CLAUDE.md');
   return [

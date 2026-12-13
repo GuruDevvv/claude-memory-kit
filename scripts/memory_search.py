@@ -33,6 +33,8 @@ import re
 import sqlite3
 import sys
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kitconfig  # noqa: E402  — путь к модулю добавляется выше
 
 SKIP_FILES = {"MEMORY.md", "MEMORY.head.md", "INDEX.md", "PROJECT_INDEX.md"}
 MAX_DOC_CHARS = 20000       # длинный хвост файла на ранг почти не влияет, а сборку замедляет
@@ -47,11 +49,9 @@ the a an of to in on for and or is it this that with as at by be""".split())
 
 
 def _places():
-    """Где лежит память: из настроек memory-kit.json рядом с папкой scripts, иначе место Claude Code."""
-    cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memory-kit.json")
+    """Где лежит память: из общего загрузчика настроек, иначе место Claude Code."""
     try:
-        with open(cfg, encoding="utf-8") as fh:
-            data = json.load(fh)
+        data = kitconfig.load(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         return data["projects_dir"], data.get("central")
     except Exception:
         return os.path.join(os.path.expanduser("~"), ".claude", "projects"), None
@@ -62,10 +62,8 @@ PROJECTS_ROOT, CENTRAL = _places()
 
 def sessions_dir():
     """Архив разговоров — там же, куда его кладёт session_archive.py."""
-    cfg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memory-kit.json")
     try:
-        with open(cfg, encoding="utf-8") as fh:
-            data = json.load(fh)
+        data = kitconfig.load(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         return data.get("sessions_dir") or os.path.join(os.path.dirname(data["central"]), "sessions")
     except Exception:
         return os.path.join(os.path.expanduser("~"), ".agent-memory", "sessions")
@@ -80,9 +78,7 @@ def log_event(event, **fields):
     сколько раз правила показаны, сколько раз искали, что остановлено. Текст команд и запросов целиком
     не пишется. Ошибка записи работу не останавливает. Выключается ключом "metrics": false."""
     try:
-        cfg_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "memory-kit.json")
-        with open(cfg_path, encoding="utf-8") as fh:
-            cfg = json.load(fh)
+        cfg = kitconfig.load(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), {})
         if cfg.get("metrics") is False or not cfg.get("central"):
             return
         folder = os.path.join(cfg["central"], ".metrics")
@@ -239,7 +235,7 @@ def memory_dirs(cwd, everything, extra):
         want = re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(cwd)).lower()
         dirs = [d for d in glob.glob(os.path.join(PROJECTS_ROOT, "*", "memory"))
                 if os.path.basename(os.path.dirname(d)).lower() == want]
-    if CENTRAL and os.path.isdir(CENTRAL) and not any(os.path.normcase(d) == os.path.normcase(CENTRAL) for d in dirs):
+    if CENTRAL and os.path.isdir(CENTRAL) and not any(kitconfig.norm(d) == kitconfig.norm(CENTRAL) for d in dirs):
         dirs.insert(0, CENTRAL)
     return dirs
 

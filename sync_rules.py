@@ -1,0 +1,315 @@
+# -*- coding: utf-8 -*-
+"""Правила для всех харнесов из одного источника.
+
+Что делает:
+  * читает RULES.md (канонический свод правил) и раскладывает его копии туда,
+    откуда каждый харнес берёт инструкции;
+  * у Codex дописывает оглавление общей памяти (он не читает его сам) и следит
+    за лимитом project_doc_max_bytes из ~/.codex/config.toml;
+  * у Antigravity вырезает раздел «Завершение сессии»: его уже подкладывает хук
+    antigravity.cjs, иначе правило приходит дважды;
+  * у DSH оставляет приложение с особенностями харнеса;
+  * переносит навыки в общий корень и держит пары CLAUDE.md <-> AGENTS.md в проектах.
+
+Запуск:
+  python sync_rules.py               # обновить всё, что разошлось
+  python sync_rules.py --check       # только показать расхождения, код 1 если есть
+  python sync_rules.py --dry-run     # напечатать план, ничего не писать
+  python sync_rules.py --only codex  # один харнес
+
+Настройки: обычный memory-kit.json (канон: ~/.agent-memory/memory-kit.json).
+Ключи: rules, harnesses, skills, root, central.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(BASE, "scripts"))
+import kitconfig  # noqa: E402
+
+HOME = os.path.expanduser("~")
+
+DEFAULT_HARNESSES = {
+    "claude": {"dir": ".claude", "file": "CLAUDE.md"},
+    "codex": {"dir": ".codex", "file": "AGENTS.md", "index": True},
+    "gemini": {"dir": ".gemini", "file": "AGENTS.md", "strip_closing": True},
+    "dsh": {"dir": ".dsh", "file": "AGENTS.md", "appendix": True},
+}
+CLOSING_HEADING = re.compile(r"(?m)^##\s+Завершение сессии[^\r\n]*\r?\n")
+DSH_APPENDIX = """
+
+<!-- memory-kit: приложение DSH, правится генератором sync_rules.py -->
+## Приложение: DSH
+
+- Глобальные правила DSH читает из `~/.dsh/AGENTS.md`. Второй путь `~/.agents/AGENTS.md`
+  не создаётся: DSH читает оба, и память попадала бы в контекст дважды.
+- Профили `desktop` и `dsh-tui` независимы; плагин и права настраиваются в каждом.
+- Запись в память — по правам профиля; без них сессия работает только на чтение.
+"""
+BACKUP_ROOT = Path(HOME) / ".agent-memory" / "backups" / "rules-sync"
+SKIP_DIRS = {
+    ".git", ".hg", ".svn", ".claude", ".codex", ".agents", ".idea", ".vscode",
+    "node_modules", ".venv", "venv", "env", "__pycache__", ".pytest_cache",
+    ".mypy_cache", ".ruff_cache", ".next", ".nuxt", ".cache", "site-packages",
+    "_archive", "_arhiv", "archive", "archives", "архив", "_backup", "backup",
+    "backups", "tmp", "temp", "_tmp", "_shots", "output", "dist", "build",
+    "drafts", "students", "vendor", ".worktrees", "worktrees",
+}
+
+
+def load_config():
+    return kitconfig.load(BASE, {}) or {}
+
+
+def expand(value):
+    return os.path.abspath(os.path.expanduser(str(value)))
+
+
+def rules_source(cfg):
+    return expand(cfg.get("rules") or os.path.join(HOME, ".agent-memory", "RULES.md"))
+
+
+def harnesses(cfg):
+    """Слить умолчания с настройками: harnesses: {"codex": {"dir": "..."} }."""
+    custom = cfg.get("harnesses") or {}
+    out = {}
+    for name, spec in DEFAULT_HARNESSES.items():
+        merged = dict(spec)
+        merged.update(custom.get(name) or {})
+        out[name] = merged
+    return out
+
+
+def codex_max_bytes(cfg):
+    """Лимит Codex: project_doc_max_bytes из config.toml, иначе 32768 (умолчание Codex)."""
+    spec = harnesses(cfg).get("codex", {})
+    limit = spec.get("max_bytes")
+    if limit:
+        return int(limit)
+    path = os.path.join(expand(os.path.join(HOME, spec.get("dir", ".codex"))), "config.toml")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            found = re.search(r"(?m)^\s*project_doc_max_bytes\s*=\s*(\d+)", fh.read())
+        if found:
+            return int(found.group(1))
+    except OSError:
+        pass
+    return 32768
+
+
+def closing_section(text):
+    """Раздел «Завершение сессии» целиком: от заголовка до следующего ## или до конца."""
+    match = re.search(r"(?m)^##\s+Завершение сессии[^\r\n]*\r?\n([\s\S]*?)(?=^##\s|\Z)", text)
+    return match.group(0) if match else ""
+
+
+def strip_closing(text):
+    section = closing_section(text)
+    return text.replace(section, "", 1) if section else text
+
+
+def memory_index(cfg):
+    central = cfg.get("central")
+    if not central:
+        return ""
+    path = os.path.join(expand(central), "MEMORY.md")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def render(cfg, name, text):
+    spec = harnesses(cfg).get(name) or {}
+    body = text
+    if spec.get("strip_closing"):
+        body = strip_closing(body).rstrip() + "\n"
+    if spec.get("index"):
+        index = memory_index(cfg)
+        if index and cfg.get("central"):
+            central = expand(cfg["central"]).replace("\\", "/")
+            body = (body.rstrip()
+                    + "\n\n<!-- дальше дописывает sync_rules.py -->\n# Оглавление общей памяти\n\n"
+                    + "Ссылки в оглавлении идут от папки `%s`.\n\n" % central
+                    + index)
+    if spec.get("appendix"):
+        body = body.rstrip() + "\n" + DSH_APPENDIX
+    return body.encode("utf-8")
+
+
+def target_path(cfg, name):
+    spec = harnesses(cfg)[name]
+    return os.path.join(expand(os.path.join(HOME, spec["dir"])), spec["file"])
+
+
+def replace_with_backup(dst, want, have):
+    dst = Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if have is not None:
+        key = hashlib.sha256(str(dst.resolve()).casefold().encode("utf-8")).hexdigest()
+        folder = BACKUP_ROOT / key
+        folder.mkdir(parents=True, exist_ok=True)
+        backup = folder / (hashlib.sha256(have).hexdigest() + ".md")
+        if not backup.exists():
+            backup.write_bytes(have)
+        (folder / "source.txt").write_text(str(dst), encoding="utf-8")
+    fd, tmp = tempfile.mkstemp(prefix=".rules-sync-", dir=str(dst.parent))
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(want)
+        os.replace(tmp, dst)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+# ---------- навыки и проектные пары ----------
+
+def skill_sync(cfg, check, dry):
+    """Навыки из папки Claude раскладываются в общие корни навыков."""
+    spec = cfg.get("skills") or {}
+    source = Path(expand(spec.get("source") or os.path.join(HOME, ".claude", "skills")))
+    targets = [Path(expand(t)) for t in
+               (spec.get("targets") or [os.path.join(HOME, ".agents", "skills"),
+                                        os.path.join(HOME, ".codex", "skills")])]
+    if not source.is_dir():
+        return 0
+    drift = 0
+    for skill in sorted(source.iterdir()):
+        if not skill.is_dir() or not (skill / "SKILL.md").is_file():
+            continue
+        for root, dirs, files in os.walk(skill):
+            root = Path(root)
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (root / d).is_symlink()]
+            for filename in files:
+                if filename in {".env", ".DS_Store", "desktop.ini", "Thumbs.db"}:
+                    continue
+                origin = root / filename
+                if origin.is_symlink() or not origin.is_file():
+                    continue
+                want = origin.read_bytes()
+                for target in targets:
+                    if not target.is_dir():
+                        continue          # второго корня навыков может не быть (нет Codex)
+                    dst = target / skill.name / origin.relative_to(skill)
+                    try:
+                        have = dst.read_bytes()
+                    except OSError:
+                        have = None
+                    if have == want:
+                        continue
+                    drift += 1
+                    print(("разошлось: " if check else "обновлено: ") + str(dst))
+                    if not check and not dry:
+                        replace_with_backup(dst, want, have)
+    return drift
+
+
+def project_pairs(cfg):
+    root = cfg.get("root")
+    if not root or not os.path.isdir(expand(root)):
+        return []
+    root = Path(expand(root))
+    out = []
+    for current, dirs, files in os.walk(root, followlinks=False):
+        names = {name.casefold(): name for name in files}
+        current_path = Path(current)
+        container = current_path == root or current_path.name in {"_lab", "_other"}
+        if not container and ("claude.md" in names or "agents.md" in names
+                              or ".git" in dirs or ".git" in names):
+            dirs[:] = []
+        dirs[:] = sorted(d for d in dirs if d.casefold() not in SKIP_DIRS
+                         and not (current_path / d).is_symlink())
+        if "claude.md" in names or "agents.md" in names:
+            src = current_path / names.get("claude.md", "CLAUDE.md")
+            dst = current_path / names.get("agents.md", "AGENTS.md")
+            if src.is_symlink() or dst.is_symlink():
+                continue
+            out.append((src, dst))
+    return out
+
+
+def sync_projects(cfg, check, dry):
+    drift = 0
+    for src, dst in project_pairs(cfg):
+        try:
+            want = src.read_bytes()
+        except OSError:
+            continue
+        try:
+            have = dst.read_bytes()
+        except OSError:
+            have = None          # файла ещё нет — это не ошибка, а первая синхронизация
+        if have == want:
+            continue
+        drift += 1
+        print(("разошлось: " if check else "обновлено: ") + str(dst))
+        if not check and not dry:
+            replace_with_backup(dst, want, have)
+    return drift
+
+
+def main(argv):
+    check = "--check" in argv
+    dry = "--dry-run" in argv
+    only = None
+    for i, arg in enumerate(argv):
+        if arg == "--only" and i + 1 < len(argv):
+            only = argv[i + 1]
+    cfg = load_config()
+    source = rules_source(cfg)
+    try:
+        text = Path(source).read_text(encoding="utf-8")
+    except OSError:
+        print("sync_rules: нет источника правил: %s" % source)
+        return 2
+
+    drift = 0
+    for name in harnesses(cfg):
+        if only and name != only:
+            continue
+        dst = target_path(cfg, name)
+        want = render(cfg, name, text)
+        try:
+            have = Path(dst).read_bytes()
+        except OSError:
+            have = None
+        if have == want:
+            continue
+        drift += 1
+        print(("разошлось: " if check else "обновлено: ") + dst)
+        if not check and not dry:
+            replace_with_backup(dst, want, have)
+
+    limit = codex_max_bytes(cfg)
+    try:
+        size = Path(target_path(cfg, "codex")).stat().st_size
+        if size > limit:
+            print("sync_rules: AGENTS.md Codex %d байт > лимита %d — подними project_doc_max_bytes"
+                  % (size, limit))
+            return 3
+    except OSError:
+        pass
+
+    drift += skill_sync(cfg, check, dry)
+    drift += sync_projects(cfg, check, dry)
+
+    if drift and check:
+        print("sync_rules: расхождений %d" % drift)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as exc:              # хук не имеет права ронять работу
+        sys.stderr.write("sync_rules: %s\n" % type(exc).__name__)
+        sys.exit(1)

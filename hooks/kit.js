@@ -6,14 +6,10 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const config = require('./config');
 
 function loadConfig() {
-  try {
-    const p = path.join(__dirname, '..', 'memory-kit.json');
-    return JSON.parse(fs.readFileSync(p, 'utf-8'));
-  } catch (e) {
-    return null;
-  }
+  return config.load(path.join(__dirname, '..'));
 }
 
 /** Имя папки памяти для пути — то же правило, что у Claude Code: всё, кроме букв и цифр, в дефис. */
@@ -54,8 +50,17 @@ function journalFile(cfg, project) {
   return path.resolve(project, p);
 }
 
+/** Физический адрес: junction/симлинк обязан сравниваться по цели, иначе память задваивается. */
+function realish(p) {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
 function samePath(a, b) {
-  return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+  return realish(a).toLowerCase() === realish(b).toLowerCase();
 }
 
 /** Путь b лежит внутри a (или совпадает). */
@@ -73,9 +78,14 @@ function inside(a, b) {
 function projectDir(cfg, cwd) {
   const start = path.resolve(cwd);
   const root = cfg && cfg.root ? path.resolve(cfg.root) : null;
+  // Контейнеры (_lab, _other, _archive) — не проекты: их HANDOFF.md не перехватывает
+  // сессию, запущенную внутри. Список берётся из настроек, чтобы набор был переносимым.
+  const containers = new Set(
+    ((cfg && cfg.containers) || ['_lab', '_other', '_archive']).map(name => String(name).toLowerCase()));
   let dir = start;
   for (let i = 0; i < 12; i++) {
     if (root && samePath(dir, root) && !samePath(dir, start)) break;
+    if (!samePath(dir, start) && containers.has(path.basename(dir).toLowerCase())) break;
     if (fs.existsSync(path.join(dir, 'HANDOFF.md'))) return dir;
     const up = path.dirname(dir);
     if (up === dir) break;
@@ -95,11 +105,11 @@ const HOOKS_ALIVE = 'memory-kit: хуки работают';
 
 // Файлы набора в папке агента. Тот же список — в install.py и scripts/kit_check.py.
 const KIT_FILES = {
-  hooks: ['kit.js', 'session-start-context.js', 'session-summary-check.js', 'memory-index-hook.py',
-    'memory-recall-hook.py'],
+  hooks: ['kit.js', 'config.js', 'session-start-context.js', 'session-summary-check.js',
+    'memory-index-hook.py', 'memory-recall-hook.py'],
   scripts: ['memory_index.py', 'memory_search.py', 'session_archive.py', 'project_index.py', 'kit_check.py',
     'memory_report.py', 'memory_upkeep.py', 'arch_drift.py',
-    'find-zombies.ps1'],
+    'find-zombies.ps1', 'kitconfig.py'],
 };
 
 /**

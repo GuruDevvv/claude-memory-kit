@@ -34,11 +34,11 @@ import time
 
 KIT = os.path.dirname(os.path.abspath(__file__))
 START, END = "<!-- memory-kit:start -->", "<!-- memory-kit:end -->"
-HOOK_FILES = ["kit.js", "session-start-context.js", "session-summary-check.js", "memory-index-hook.py",
-              "memory-recall-hook.py"]
+HOOK_FILES = ["kit.js", "config.js", "session-start-context.js", "session-summary-check.js",
+              "memory-index-hook.py", "memory-recall-hook.py"]
 SCRIPT_FILES = ["memory_index.py", "memory_search.py", "session_archive.py", "project_index.py", "kit_check.py",
                 "memory_report.py", "memory_upkeep.py", "arch_drift.py",
-                "find-zombies.ps1"]
+                "find-zombies.ps1", "kitconfig.py"]
 MEMORY_DIRS = ["feedback", "ref", "projects", "plans", "research", "reviews"]
 STAMP = time.strftime("%Y%m%d-%H%M%S")
 HOOKS_ALIVE = "memory-kit: хуки работают"      # та же строка — в hooks/kit.js
@@ -358,7 +358,9 @@ def layout(args):
     else:
         tools = [t for t in TOOLS if os.path.isdir(os.path.join(home, TOOLS[t]["dir"]))]
         if not tools:
-            raise SystemExit("В %s нет ни .claude, ни .codex. Запусти агента хотя бы раз или укажи --tool." % fwd(home))
+            # Чистая машина: ставим общую часть, хуки подключатся, когда появится папка агента.
+            tools = ["claude"]
+            say("В %s нет ни .claude, ни .codex — ставлю общую часть для claude." % fwd(home))
     if not args.memory:
         # Набор уже стоит у этого или другого агента: память у них одна, вторую пустую не заводим
         for tool in tools + [t for t in TOOLS if t not in tools]:
