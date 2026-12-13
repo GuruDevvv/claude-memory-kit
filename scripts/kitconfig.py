@@ -42,12 +42,17 @@ def load(base, default=None):
     if not paths:
         return default
     merged = None
-    for path in paths:
-        # utf-8-sig: Блокнот и PowerShell любят писать BOM, а json.load на нём падает.
-        with open(path, encoding="utf-8-sig") as fh:
-            data = json.load(fh)
-        # Общий конфиг — база, настройки агента ложатся поверх: у Claude и Codex
-        # разные лимиты и режимы подачи памяти, терять их нельзя.
+    # candidates идут от высшего приоритета к низшему, поэтому накладываем снизу вверх:
+    # первый файл — база, последний (MEMORY_KIT_CONFIG) — победитель.
+    for path in reversed(paths):
+        try:
+            # utf-8-sig: Блокнот и PowerShell любят писать BOM, а json.load на нём падает.
+            with open(path, encoding="utf-8-sig") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue            # битый файл пропускаем, как это делает JS-загрузчик
+        if not isinstance(data, dict):
+            continue
         merged = data if merged is None else _merge(merged, data)
     return merged
 

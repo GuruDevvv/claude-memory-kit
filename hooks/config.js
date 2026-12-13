@@ -42,7 +42,9 @@ function load(base) {
   });
   if (!paths.length) return null;
   let merged = null;
-  for (const found of paths) {
+  // candidates идут от высшего приоритета к низшему: накладываем снизу вверх,
+  // чтобы MEMORY_KIT_CONFIG и канон перекрывали настройки папки агента.
+  for (const found of paths.slice().reverse()) {
     let data;
     try {
       // PowerShell и Блокнот на Windows пишут BOM; JSON.parse на нём падает, хуки молча глохнут.
@@ -50,6 +52,7 @@ function load(base) {
     } catch {
       continue;
     }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
     // Общий конфиг — база, настройки агента ложатся поверх (у Codex свой лимит старта).
     merged = merged ? merge(merged, data) : data;
   }
