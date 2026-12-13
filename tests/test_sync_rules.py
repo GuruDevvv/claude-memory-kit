@@ -86,6 +86,8 @@ write(os.path.join(root, "Wrapped", "CLAUDE.md"), "@AGENTS.md\n")
 code, out = run(home)
 check("обёртка @AGENTS.md сохранила правила", "ЖИВЫЕ-ПРАВИЛА" in read(os.path.join(root, "Wrapped", "AGENTS.md")),
       read(os.path.join(root, "Wrapped", "AGENTS.md"))[:120])
+check("обёртка @AGENTS.md не перезаписана копией",
+      read(os.path.join(root, "Wrapped", "CLAUDE.md")).strip() == "@AGENTS.md")
 
 # 4. лимит Codex проверяется до записи
 box2, home2, root2 = make_box(RULES)

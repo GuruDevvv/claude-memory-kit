@@ -241,9 +241,13 @@ def project_pairs(cfg):
             dst = current_path / names.get("agents.md", "AGENTS.md")
             if src.is_symlink() or dst.is_symlink():
                 raise ValueError("Instruction symlink: %s" % current)
-            # CLAUDE.md = "@AGENTS.md" — это обёртка, а не правила: источником должен быть AGENTS.md,
-            # иначе настоящие правила затрёт строкой импорта (проверка перенесена из sync_agents.py).
-            if not src.exists() or src.read_text(encoding="utf-8-sig").strip() == "@AGENTS.md":
+            # CLAUDE.md = "@AGENTS.md" — это обёртка-импорт чужого репозитория (MindeMap).
+            # Правила живут в AGENTS.md, и перезаписывать обёртку копией нельзя: так чужие
+            # инструкции теряют вид, который ожидает их хозяин. Не трогаем.
+            if src.exists() and src.read_text(encoding="utf-8-sig").strip() == "@AGENTS.md":
+                continue
+            # Проект живёт только с AGENTS.md (Codex-only): заводим ему CLAUDE.md один раз.
+            if not src.exists():
                 if not dst.is_file():
                     raise FileNotFoundError(dst)
                 out.append((dst, src))
@@ -279,6 +283,8 @@ def sync_projects(cfg, check, dry):
 def main(argv):
     check = "--check" in argv
     dry = "--dry-run" in argv
+    no_projects = "--no-projects" in argv
+    no_skills = "--no-skills" in argv
     only = None
     for i, arg in enumerate(argv):
         if arg == "--only" and i + 1 < len(argv):
@@ -322,12 +328,15 @@ def main(argv):
         if not check and not dry:
             replace_with_backup(dst, want, have)
 
-    if only:
+    if only or no_projects:
+        pass
+    else:
+        drift += sync_projects(cfg, check, dry)
+    if only or no_skills:
         # --only ограничивает всю работу: навыки и проектные пары не трогаем.
         pass
     else:
         drift += skill_sync(cfg, check, dry)
-        drift += sync_projects(cfg, check, dry)
 
     if drift and check:
         print("sync_rules: расхождений %d" % drift)
