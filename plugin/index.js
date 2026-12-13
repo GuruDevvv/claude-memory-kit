@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const name = 'memory-kit';
 
@@ -17,6 +19,23 @@ const injected = new WeakSet();
 const lastPrompt = new WeakMap();
 const nudgeState = new WeakMap();
 const LOG = path.join(os.tmpdir(), 'memory-kit-plugin.log');
+
+// «Стоп» распознаём тем же кодом, что хуки набора (hooks/stop-intent.js): у DSH и Claude
+// поведение должно совпадать. Плагин живёт в наборе, поэтому хуки лежат рядом.
+const requireCjs = createRequire(import.meta.url);
+let stopIntent = null;
+for (const candidate of [
+  // Сначала файл рядом с плагином (набор обновляем здесь), потом копия в папке агента.
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'stop-intent.js'),
+  path.join(os.homedir(), '.claude', 'hooks', 'stop-intent.js'),
+]) {
+  try {
+    stopIntent = requireCjs(candidate).isStopIntent;
+    break;
+  } catch {
+    // нет файла — пробуем следующий путь, в крайнем случае останется точное совпадение
+  }
+}
 
 /** Диагностика без содержимого памяти: только события, длины и имена ошибок. */
 function log(...parts) {
@@ -123,11 +142,19 @@ function spawnUpkeep(cfg, configFile) {
   }
 }
 
-/** «стоп», «СТОП!», «стоп, завершаем», «всё…» — но не «покажи» и не «все элементы». */
+/**
+ * «стоп», «СТОП!», «спасибо, дальше сам — стоп», «завершаем» — но не «покажи» и не
+ * «слово «стоп» должно срабатывать»: команда узнаётся по смыслу, разговор о слове — нет.
+ */
 function isStopCommand(text) {
+  if (stopIntent) {
+    try {
+      return stopIntent(text);
+    } catch {
+      // проверка не имеет права ломать сессию: ниже запасной путь
+    }
+  }
   const clean = String(text || '').toLowerCase().replace(/ё/g, 'е').trim();
-  // Только точное совпадение после снятия пунктуации. «Всё понял, делай дальше»,
-  // «Все тесты зелёные?» и «Пока не трогай прод» командами закрытия не являются.
   const bare = clean.replace(/[.!…,;:\s]+$/g, '').trim();
   return STOP_WORDS.includes(bare);
 }

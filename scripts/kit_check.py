@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kitconfig  # noqa: E402
 
 # Те же списки, что в install.py; совпадение сторожит tests/test_hooks.py
-HOOK_FILES = ["kit.js", "config.js", "session-start-context.js", "session-summary-check.js",
+HOOK_FILES = ["kit.js", "config.js", "stop-intent.js", "session-start-context.js", "session-summary-check.js",
               "memory-index-hook.py", "memory-recall-hook.py"]
 SCRIPT_FILES = ["memory_index.py", "memory_search.py", "session_archive.py", "project_index.py", "kit_check.py",
                 "memory_report.py", "memory_upkeep.py", "arch_drift.py",

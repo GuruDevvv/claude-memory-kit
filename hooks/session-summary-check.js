@@ -15,6 +15,7 @@ const os = require('os');
 const path = require('path');
 const cp = require('child_process');
 const kit = require('./kit.js');
+const { isStopIntent } = require('./stop-intent.js');
 
 const HANDOFF_STALE_HOURS = 2;
 const MIN_TRANSCRIPT_BYTES = 150000; // короче — это разговор, а не работа
@@ -27,7 +28,6 @@ function readStdin() {
   }
 }
 
-const STOP_WORDS = ['стоп', 'всё', 'все', 'завершай', 'пока', 'stop'];
 const TAIL_BYTES = 600000;
 
 /** Текст сообщения: строка либо склейка текстовых частей; служебные вставки вырезаны. */
@@ -88,15 +88,16 @@ function readEntries(input) {
 }
 
 /**
- * Номер последнего сообщения человека, если это слово конца сессии («стоп»), иначе -1.
- * Второй заход хука (stop_hook_active) не считается: держим один раз, петли не будет.
+ * Номер последнего сообщения человека, если это команда конца сессии («стоп»), иначе -1.
+ * Команду узнаём по смыслу (см. stop-intent.js): слово может стоять внутри фразы,
+ * а не только отдельным сообщением. Второй заход хука (stop_hook_active) не считается:
+ * держим один раз, петли не будет.
  */
 function stopIndex(input, entries, cfg) {
   if (input.stop_hook_active) return -1;
   for (let i = entries.length - 1; i >= 0; i--) {
     if (entries[i].type !== 'user' || !textOf(entries[i])) continue;
-    const said = textOf(entries[i]).toLowerCase().replace(/[.!…\s]+$/, '');
-    return (cfg.stop_words || STOP_WORDS).includes(said) ? i : -1;
+    return isStopIntent(textOf(entries[i]), cfg.stop_words) ? i : -1;
   }
   return -1;
 }

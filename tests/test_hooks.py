@@ -31,6 +31,13 @@ box = tempfile.mkdtemp(prefix="mkh_")
 home, root = os.path.join(box, "home"), os.path.join(box, "work")
 for d in (os.path.join(home, ".claude"), os.path.join(home, ".codex"), root):
     os.makedirs(d)
+# Канонический конфиг теперь лежит в домашней папке (~/.agent-memory/memory-kit.json),
+# а хуки ищут её через os.homedir()/expanduser. Поэтому песочнице подменяем и домашнюю папку:
+# иначе тесты читают настоящую память владельца вместо пробной (после переезда 13.12 так и было).
+# Меняем и окружение самого процесса: часть проверок импортирует скрипты набора в этом же процессе.
+for _k, _v in (("USERPROFILE", home), ("HOME", home),
+               ("HOMEDRIVE", os.path.splitdrive(home)[0] or "C:"), ("HOMEPATH", os.path.splitdrive(home)[1])):
+    os.environ[_k] = _v
 env = dict(os.environ, PYTHONIOENCODING="utf-8")
 
 
@@ -42,7 +49,7 @@ def installer(*args):
 
 def start_hook(cwd, tool=".claude"):
     r = subprocess.run(["node", os.path.join(home, tool, "hooks", "session-start-context.js")],
-                       cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                       cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     try:
         return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
     except Exception:
@@ -57,7 +64,7 @@ def stop_hook(cwd):
             except OSError:
                 pass
     r = subprocess.run(["node", os.path.join(home, ".claude", "hooks", "session-summary-check.js")],
-                       cwd=cwd, input="{}", capture_output=True, text=True, encoding="utf-8", errors="replace")
+                       cwd=cwd, input="{}", capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     return r.stdout
 
 
@@ -87,7 +94,7 @@ check("метка хука есть всегда", "memory-kit: хуки раб�
 
 # снимок перед сжатием: копия записки, напоминание после сжатия — один раз
 subprocess.run(["node", os.path.join(home, ".claude", "hooks", "session-start-context.js"), "precompact"],
-               cwd=proj, capture_output=True, stdin=subprocess.DEVNULL)
+               cwd=proj, capture_output=True, stdin=subprocess.DEVNULL, env=env)
 snaps = os.path.join(home, ".claude", "handoff-snapshots", "Shop")
 copies = [f for f in os.listdir(snaps) if f.startswith("HANDOFF-")] if os.path.isdir(snaps) else []
 check("перед сжатием: копия записки лежит", len(copies) == 1
@@ -232,7 +239,7 @@ def ritual(lines, cwd=None, **extra):
     write(t, "\n".join(json.dumps(x, ensure_ascii=False) for x in lines) + "\n")
     r = subprocess.run(["node", os.path.join(home, ".claude", "hooks", "session-summary-check.js")], cwd=cwd or proj,
                        input=json.dumps(dict({"transcript_path": t, "session_id": "s1"}, **extra)),
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     return '"decision":"block"' in r.stdout
 
 
@@ -247,6 +254,16 @@ check("обычный ход не трогает", not ritual([U("сделай �
 check("второй раз подряд не держит", not ritual([U("стоп"), A("Готово.")], stop_hook_active=True))
 check("служебная вставка в сообщении человека не мешает",
       ritual([U("стоп\n<system-reminder>что-то служебное</system-reminder>"), A("Готово.")]))
+
+# команда узнаётся по смыслу, а не по точному совпадению всего сообщения (13.12.2026)
+check("«стоп» в конце фразы — команда", ritual([U("спасибо, дальше сам — стоп"), A("Готово.")]))
+check("«Стоп, дальше я сам» — команда", ritual([U("Стоп, дальше я сам"), A("Готово.")]))
+check("просьба словами без слова «стоп» — команда", ritual([U("всё, завершаем сессию"), A("Готово.")]))
+check("«хватит на сегодня» — команда", ritual([U("ладно, хватит на сегодня"), A("Готово.")]))
+check("разговор о слове «стоп» командой не считается",
+      not ritual([U("когда я пишу стоп в ответе, он должен срабатывать"), A("Понял, поправлю.")]))
+check("«стоп-слово» командой не считается", not ritual([U("у меня стоп-слово не срабатывает"), A("Смотрю.")]))
+check("«хватит уже с этим, переделай» — не конец", not ritual([U("хватит уже с этим, переделай"), A("Правлю.")]))
 
 # запись сессии Codex: сообщения лежат в response_item, а служебные вставки идут с ролью user
 CX = lambda role, text: {"type": "response_item", "payload": {"type": "message", "role": role, "content": [

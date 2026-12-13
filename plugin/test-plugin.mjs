@@ -137,6 +137,20 @@ for (const phrase of ['всё понял, делай дальше', 'Все те
   assert.strictEqual(steered.length, 0, 'ложное срабатывание на: ' + phrase);
 }
 
+// 9b. команда узнаётся по смыслу и внутри фразы, а разговор о слове — нет (13.12.2026)
+for (const phrase of ['спасибо, дальше сам — стоп', 'Стоп, дальше я сам', 'всё, завершаем сессию', 'хватит на сегодня']) {
+  const { handlers, agent, steered } = makeEnv();
+  handlers['agent/inbox/claimed']({ agent, message: human(phrase) });
+  await handlers['agent/turn-stopping']({ agent });
+  assert.strictEqual(steered.length, 1, 'должно закрывать сессию: ' + phrase);
+}
+for (const phrase of ['когда я пишу стоп в ответе, он должен срабатывать', 'у меня стоп-слово не срабатывает']) {
+  const { handlers, agent, steered } = makeEnv();
+  handlers['agent/inbox/claimed']({ agent, message: human(phrase) });
+  await handlers['agent/turn-stopping']({ agent });
+  assert.strictEqual(steered.length, 0, 'разговор о слове не закрывает сессию: ' + phrase);
+}
+
 // 10. задание подагента (agent-message) закрытием не считается
 {
   const { handlers, agent, steered } = makeEnv();
