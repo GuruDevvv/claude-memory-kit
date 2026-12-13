@@ -284,6 +284,10 @@ def main(argv):
         if arg == "--only" and i + 1 < len(argv):
             only = argv[i + 1]
     cfg = load_config()
+    if not cfg:
+        # Без настроек пути к памяти неизвестны: тихо разложить «правила без оглавления» нельзя.
+        print("sync_rules: не найдены настройки memory-kit.json (канон или папка агента)")
+        return 2
     source = rules_source(cfg)
     try:
         text = Path(source).read_text(encoding="utf-8")

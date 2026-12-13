@@ -534,6 +534,7 @@ def check(args):
     for tool in tools:
         spec = TOOLS[tool]
         tool_dir = os.path.join(home, spec["dir"])
+        cfg = load_json(os.path.join(tool_dir, "memory-kit.json"))
         say("%s:" % tool)
         line(os.path.exists(os.path.join(tool_dir, "memory-kit.json")), "настройки memory-kit.json")
         for name in HOOK_FILES:
@@ -553,15 +554,35 @@ def check(args):
             line(r.returncode == 0 and HOOKS_ALIVE in ctx, "хук начала сессии отдаёт метку «%s»" % HOOKS_ALIVE)
             index = os.path.join(central, "MEMORY.md")
             if os.path.exists(index) and read(index).strip():
-                # в тесном режиме (Codex) вместо оглавления приходит его адрес
-                line(read(index).replace("\r\n", "\n").strip()[:200] in ctx.replace("\r\n", "\n")
-                     or fwd(index) in ctx,
+                # Оглавление доходит тремя путями: хук подложил его сам, хук дал адрес,
+                # или оно уже вклеено в файл правил агента (Codex). У Claude память проекта
+                # лежит на его родном пути и грузится им без хука — это тоже доставка.
+                head = read(index).replace("\r\n", "\n").strip()[:200]
+                rules_all = ""
+                for p in (rules, os.path.join(root, spec["rules"])):
+                    if os.path.exists(p):
+                        rules_all += read(p)
+                delivered = (head in ctx.replace("\r\n", "\n") or fwd(index) in ctx
+                             or head in rules_all.replace("\r\n", "\n"))
+                native = False
+                if tool == "claude" and cfg.get("projects_dir") and cfg.get("inject_index") is False:
+                    native = os.path.normcase(os.path.abspath(central)).startswith(
+                        os.path.normcase(os.path.abspath(cfg["projects_dir"])))
+                line(delivered or native,
                      "общее оглавление или его адрес доходит до агента (контекст %d знаков)" % len(ctx))
         if tool == "codex":
+            limit = CODEX_RULES_MAX
+            try:
+                m = re.search(r"(?m)^\s*project_doc_max_bytes\s*=\s*(\d+)",
+                              read(os.path.join(tool_dir, "config.toml")))
+                if m:
+                    limit = int(m.group(1))
+            except OSError:
+                pass
             for path in (rules, os.path.join(root, spec["rules"])):
                 if os.path.exists(path):
-                    line(os.path.getsize(path) <= CODEX_RULES_MAX, "%s влезает в потолок Codex: %d из %d байт"
-                         % (fwd(path), os.path.getsize(path), CODEX_RULES_MAX))
+                    line(os.path.getsize(path) <= limit, "%s влезает в потолок Codex: %d из %d байт"
+                         % (fwd(path), os.path.getsize(path), limit))
         r = subprocess.run([sys.executable, os.path.join(tool_dir, "scripts", "memory_index.py"), central, "--dry"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
                            env=dict(os.environ, PYTHONIOENCODING="utf-8"))
