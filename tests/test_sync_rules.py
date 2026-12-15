@@ -71,6 +71,12 @@ check("Codex: правила, ритуал и оглавление",
       "МАРКЕР-ПРАВИЛ" in read(codex) and "РИТУАЛ-МАРКЕР" in read(codex) and "Оглавление общей памяти" in read(codex))
 check("Antigravity: ритуал вырезан (его даёт хук)", "МАРКЕР-ПРАВИЛ" in read(gemini) and "РИТУАЛ-МАРКЕР" not in read(gemini))
 check("DSH: приложение харнеса", "Приложение: DSH" in read(dsh) and "МАРКЕР-ПРАВИЛ" in read(dsh))
+clarification = "Уточнение до изменения результата"
+check("Правило уточнения есть один раз только в DSH",
+      read(dsh).count(clarification) == 1
+      and "До ответа не меняй проект" in read(dsh)
+      and "Пропущенный вопрос не означает согласие" in read(dsh)
+      and all(clarification not in read(p) for p in (claude, codex, gemini)))
 
 code, out = run(home, "--check")
 check("повторный запуск чист", code == 0, out[-300:])
