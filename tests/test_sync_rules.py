@@ -74,9 +74,15 @@ check("DSH: приложение харнеса", "Приложение: DSH" in
 clarification = "Уточнение до изменения результата"
 check("Правило уточнения есть один раз только в DSH",
       read(dsh).count(clarification) == 1
-      and "До ответа не меняй проект" in read(dsh)
-      and "Пропущенный вопрос не означает согласие" in read(dsh)
+      and "До ответа только чтение и безопасные проверки: без правок" in read(dsh)
+      and "Пропуск не согласие" in read(dsh)
       and all(clarification not in read(p) for p in (claude, codex, gemini)))
+check("Правило оркестрации есть один раз только в DSH",
+      read(dsh).count("### Оркестрация") == 1
+      and all(fragment in read(dsh) for fragment in (
+          "Sol 6.2 Medium", "Terra и Flash вне обычной цепочки", "Astra 6.3, с явного согласия",
+          "Carbon Low", "Sol проверяет замечания до правок"))
+      and all("### Оркестрация" not in read(p) for p in (claude, codex, gemini)))
 
 code, out = run(home, "--check")
 check("повторный запуск чист", code == 0, out[-300:])
