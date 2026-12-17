@@ -76,7 +76,10 @@ def main(argv):
         subprocess.run([sys.executable, os.path.join(BASE, "scripts", "memory_index.py"), central],
                        capture_output=True, timeout=120, env=env)
         # Оглавление пересобралось — обновляем копии правил (Codex держит его у себя).
-        sync = os.path.join(BASE, "sync_rules.py")
+        # В наборе генератор лежит в корне, а установщик кладёт его в scripts/.
+        sync = os.path.join(BASE, "scripts", "sync_rules.py")
+        if not os.path.exists(sync):
+            sync = os.path.join(BASE, "sync_rules.py")
         if os.path.exists(sync):
             subprocess.run([sys.executable, sync, "--no-skills"], capture_output=True,
                            timeout=120, env=env)

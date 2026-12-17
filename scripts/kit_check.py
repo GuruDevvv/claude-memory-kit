@@ -162,10 +162,16 @@ def main():
     for sub, names in (("hooks", HOOK_FILES), ("scripts", SCRIPT_FILES)):
         for name in names:
             mine = os.path.join(agent_dir, sub, name)
+            source = os.path.join(kit, sub, name) if kit else ""
+            # sync_rules.py лежит в корне набора, а установщик кладёт его в scripts/.
+            # Без этого fallback старая копия генератора у Codex считалась «просто есть»
+            # и могла молча вернуть старые правила DSH.
+            if kit and sub == "scripts" and not os.path.exists(source):
+                source = os.path.join(kit, name)
             if not os.path.exists(mine):
                 line(False, "%s/%s есть" % (sub, name))
-            elif kit and os.path.exists(os.path.join(kit, sub, name)):
-                line(same_bytes(mine, os.path.join(kit, sub, name)), "%s/%s совпадает с набором" % (sub, name))
+            elif kit and os.path.exists(source):
+                line(same_bytes(mine, source), "%s/%s совпадает с набором" % (sub, name))
             else:
                 line(True, "%s/%s есть" % (sub, name))
 

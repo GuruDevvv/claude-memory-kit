@@ -378,6 +378,28 @@ check("kit_check: чистая установка Claude проходит и с�
 code, out = kit_check(".codex", "--kit", KIT)
 check("kit_check: чистая установка Codex проходит", code == 0, out[-900:])
 
+codex_sync = os.path.join(home, ".codex", "scripts", "sync_rules.py")
+keep_codex_sync = io.open(codex_sync, encoding="utf-8").read()
+write(codex_sync, keep_codex_sync + "\n# старая копия генератора\n")
+code, out = kit_check(".codex", "--kit", KIT)
+check("kit_check: старый sync_rules.py у Codex — ловит",
+      code != 0 and "[НЕТ] scripts/sync_rules.py совпадает" in out, out[-900:])
+write(codex_sync, keep_codex_sync)
+
+# Установленный уход должен обновить правила через scripts/sync_rules.py.
+# Раньше он искал генератор в корне папки агента и молча ничего не делал.
+rules_file = os.path.join(home, ".claude", "CLAUDE.md")
+keep_rules = io.open(rules_file, encoding="utf-8").read()
+write(os.path.join(home, ".agent-memory", "RULES.md"), keep_rules)
+write(rules_file, keep_rules + "\n# правка мимо набора\n")
+touch = time.time() + 1
+os.utime(os.path.join(central, "MEMORY.md"), (touch, touch))
+r = subprocess.run([sys.executable, os.path.join(home, ".claude", "scripts", "upkeep.py")],
+                   capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+check("уход из установки обновляет правила через scripts/sync_rules.py",
+      "# правка мимо набора" not in io.open(rules_file, encoding="utf-8").read(),
+      (r.stdout + r.stderr)[-600:])
+
 src = io.open(os.path.join(KIT, "install.py"), encoding="utf-8").read()
 chk = io.open(os.path.join(KIT, "scripts", "kit_check.py"), encoding="utf-8").read()
 names = lambda text, var: re.findall(r'"([^"]+)"', re.search(var + r" = \[(.*?)\]", text, re.S).group(1))
